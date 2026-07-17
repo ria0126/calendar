@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>勉強カレンダー</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* カレンダーのマス目を正方形に近くし、スクロール可能にするスタイル */
+        .calendar-cell {
+            height: 120px;
+            overflow-y: auto;
+        }
+
+        .sunday-column {
+            background-color: #fff5f5 !important; /*ごく薄い赤*/
+        }
+        .saturday-column {
+            background-color: #f0f7ff !important; /*ごく薄い青*/
+        }
+
+        .today-highlight {
+            background-color: #fff3cd !important; /* 薄黄色 */
+            border: 2px solid #ffc107 !important; /* 黄色の少し太い枠線 */
+        }
+    </style>
+</head>
+<body class="bg-light">
+    <div class="container mt-4">
+        <!-- ヘッダー部分 -->
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1 class="h2">学習カレンダー</h1>
+            <div class="d-flex align-items-center">
+                <div class="bg-dark text-white rounded px-3 py-1 d-flex align-items-center gap-2 shadow-sm" style="font-family: monospace;">
+                    {% comment %} <span class="text-muted small">勉強タイマー:</span> {% endcomment %}
+                    <span id="timer-display" class="fw-bold fs-5">00:00:00</span>
+                    <button id="timer-btn" class="btn btn-success btn-sm py-0 px-2 fw-bold">スタート</button>
+                </div>
+                <!-- ★追加：目標とカウントダウン表示（目標が設定されている場合のみ表示） -->
+                {% if goal %}
+                <div class="me-3 text-end border-end pe-3" style='margin-left:10px'>
+                    <span class="text-muted small d-block">目標: {{ goal.title }}</span>
+                    <strong class="fs-5 text-danger">
+                        あと {{ goal.days_left }} <span class="fs-6 fw-normal text-dark">日</span>
+                    </strong>
+                </div>
+                {% endif %}
+
+                <!-- ★追加：目標設定ボタン（ダイアログを開くトリガー） -->
+                <button type="button" class="btn btn-outline-dark me-3" data-bs-toggle="modal" data-bs-target="#goalModal">
+                    🎯 目標
+                </button>
+                
+                    <!-- 今月の合計勉強時間の表示 -->
+                    <div class="me-3 text-end">
+                        <span class="text-muted small d-block">今月の合計学習時間</span>
+                        <strong class="fs-5 text-primary">
+                            {% if total_study_time.has_time %}
+                                {{ total_study_time.hours }}<span class="fs-6 fw-normal text-dark">時間</span>
+                                {{ total_study_time.minutes }}<span class="fs-6 fw-normal text-dark">分</span>
+                            {% else %}
+                                0<span class="fs-6 fw-normal text-dark">分</span>
+                            {% endif %}
+                        </strong>
+                    </div>
+                    <a href="{% url 'records:csv_export' year month %}" class="btn btn-outline-secondary me-2">
+                        📥 CSV
+                    </a>
+                    <a href="{% url 'records:subject_manage' %}" class="btn btn-outline-primary me-2">📚 科目</a>
+                    <a href="{% url 'records:record_create' %}" class="btn btn-success">+ 新規</a>
+                        <span class="badge bg-primary fs-6" style='margin-left:5px'>{{ user.username }}</span>
+                <!-- ログアウトボタン（Django 5.0以降は安全のためPOST送信が推奨されます） -->
+                        <form action="{% url 'logout' %}" method="post" class="m-0" >
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline-danger btn-sm" style='margin-left:5px'>ログアウト</button>
+                        </form>
+            </div>
+        </div>
+
+        <!-- 月切り替えコントロール -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-body d-flex justify-content-between align-items-center py-2">
+                <!-- 前月ボタン -->
+                <a href="{% url 'records:calendar_move' prev_month.year prev_month.month %}" class="btn btn-outline-primary">&laquo; 前月</a>
+                
+                <!-- 年月クイック選択フォーム -->
+                <div class="d-flex align-items-center gap-2">
+                    <!-- 年の選択（前後5年分を自動生成） -->
+                    <select id="select-year" class="form-select form-select-sm" style="width: auto; font-weight: bold;">
+                        <!-- JavaScriptで選択された年に合わせて、前後5年分の選択肢を作ります -->
+                    </select>
+                    <span class="fw-bold">年</span>
+
+                    <!-- 月の選択 -->
+                    <select id="select-month" class="form-select form-select-sm" style="width: auto; font-weight: bold;">
+                        {% for m in "1|2|3|4|5|6|7|8|9|10|11|12"|make_list %}
+                            <!-- make_listの仕様上、10文字以上を扱うためにループを1から12まで回します -->
+                        {% endfor %}
+                        <!-- シンプルにするため、optionは直書きします -->
+                        <option value="1">1</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                        <option value="5">5</option>
+                        <option value="6">6</option>
+                        <option value="7">7</option>
+                        <option value="8">8</option>
+                        <option value="9">9</option>
+                        <option value="10">10</option>
+                        <option value="11">11</option>
+                        <option value="12">12</option>
+                    </select>
+                    <span class="fw-bold">月</span>
+                </div>
+
+                <!-- 翌月ボタン -->
+                <a href="{% url 'records:calendar_move' next_month.year next_month.month %}" class="btn btn-outline-primary">翌月 &raquo;</a>
+            </div>
+        </div>
+        <!-- カレンダー本体 -->
+        <div class="card shadow">
+            <div class="card-body p-0">
+                <table class="table table-bordered mb-0" style="table-layout: fixed;">
+                    <!-- 曜日ヘッダー -->
+                    <thead class="table-dark text-center">
+                        <tr>
+                            <th class="text-danger" style="width: 14.28%;">日</th>
+                            <th style="width: 14.28%;">月</th>
+                            <th style="width: 14.28%;">火</th>
+                            <th style="width: 14.28%;">水</th>
+                            <th style="width: 14.28%;">木</th>
+                            <th style="width: 14.28%;">金</th>
+                            <th class="text-primary" style="width: 14.28%;">土</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for week in month_calendar %}
+                        <tr>
+                            {% for day in week %}
+                            <!-- tdタグを1行にまとめ、今日の日付なら「today-highlight」クラスを付与します -->
+                            <td class="p-1
+                                {% if day == 0 %}
+                                    bg-secondary-subtle
+                                {% else %}
+                                    {% if forloop.counter0 == 0 %}sunday-column{% endif %}
+                                    {% if forloop.counter0 == 6 %}saturday-column{% endif %}
+                                    {% if year == today.year and month == today.month and day == today.day %}today-highlight{% endif %}
+                                
+                                {% endif %}">
+                                <!-- ↓↓↓ ここに「if day != 0」が抜けていたのを復活させました ↓↓↓ -->
+                                {% if day != 0 %}
+                                    <!-- 日付の数字をクリックすると、その日の登録画面へ（?date=YYYY-MM-DD という情報を後ろに付ける） -->
+                                    <div class="mb-1 ps-1">
+                                        <a href="{% url 'records:record_create' %}?date={{ year }}-{{ month|stringformat:'02d' }}-{{ day|stringformat:'02d' }}" 
+                                        class="fw-bold text-decoration-none text-dark d-inline-block p-1 rounded hover-bg-light" 
+                                        title="この日に記録を追加">
+                                        {{ day }}
+                                        </a>
+                                        {% if goal and goal.deadline.year == year and goal.deadline.month == month and goal.deadline.day == day %}
+                                            <span class="badge bg-danger text-white me-1" style="font-size: 0.9rem;" title="目標期限日！">
+                                                🎯 目標: {{ goal.title }}
+                                            </span>
+                                        {% endif %}
+                                    </div>                                    
+                                    <!-- その日の勉強記録リスト -->
+                                    <div class="calendar-cell">
+                                        <!-- records_by_day 辞書から、その日の記録を取り出す -->
+                                        {% for r_day, r_list in records_by_day.items %}
+                                            {% if r_day == day %}
+                                                {% for record in r_list %}
+                                                    <!-- 記録カード全体をリンクにして、ホバー時に少し浮き出る効果（shadow-sm）をプラス -->
+                                                    <a href="{% url 'records:record_update' record.pk %}" class="card bg-{{ record.color }}-subtle border-{{ record.color }}-subtle mb-1 p-1 text-decoration-none text-dark shadow-sm" style="font-size: 0.75rem; line-height: 1.2;">
+                                                        <div class="d-flex justify-content-between align-items-center">
+                                                            <strong class="text-{{ record.color }}">{{ record.subject.name|default:"未分類" }}</strong>
+                                                            <span class="text-muted" style="font-size: 0.7rem;">{{ record.study_duration }}分</span>
+                                                        </div>
+                                                        <!-- text-truncate で、はみ出た文字は自動的に「...」になります -->
+                                                        <div class="text-muted text-truncate mt-1">{{ record.content }}</div>
+                                                    </a>
+                                                {% endfor %}
+                                            {% endif %}
+                                        {% endfor %}
+                                    </div>
+                                {% endif %} <!-- 対応するendif -->
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+            </div>
+        </div>
+        <!-- ✅ 円グラフはtableの外、divの中に置く -->
+        <div class="card shadow mt-4">
+            <div class="card-body">
+                <h3 class="card-title">{{ year }}年{{ month }}月　科目別勉強時間</h3>
+                {% if chart_labels %}
+                    <!-- ✅ グラフの大きさはCSSで制御するのがおすすめ -->
+                    <div style="max-width: 400px; margin: 0 auto;">
+                        <canvas id="studyChart"></canvas>
+                    </div>
+                {% else %}
+                    <p class="text-muted">この月の記録はありません</p>
+                {% endif %}
+            </div>
+        </div>
+
+    </div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const currentYear = {{ year }};
+        const currentMonth = {{ month }};
+        
+        const selectYear = document.getElementById('select-year');
+        const selectMonth = document.getElementById('select-month');
+
+        for (let y = currentYear - 10; y <= currentYear + 10; y++) {
+            const option = document.createElement('option');
+            option.value = y;
+            option.textContent = y;
+            if (y === currentYear) {
+                option.selected = true;
+            }
+            selectYear.appendChild(option);
+        }
+
+        selectMonth.value = currentMonth;
+
+        function jumpToCalendar() {
+            const targetYear = selectYear.value;
+            const targetMonth = selectMonth.value;
+            window.location.href = `/calendar/${targetYear}/${targetMonth}/`;
+        }
+
+        selectYear.addEventListener('change', jumpToCalendar);
+        selectMonth.addEventListener('change', jumpToCalendar);
+
+        // 円グラフ
+        const chartCanvas = document.getElementById('studyChart');
+        if (chartCanvas) {
+            const labels = {{ chart_labels|safe }};
+            const values = {{ chart_values|safe }};
+            const minutes = {{ chart_minutes|safe }};
+            const total = {{ total_chart_minutes }};
+
+            new Chart(chartCanvas, {
+                type: 'pie',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: [
+                            '#FF6384', '#36A2EB', '#FFCE56',
+                            '#4BC0C0', '#9966FF', '#FF9F40',
+                            '#fc3ea0', '#C9CBCF'
+                        ],
+                    }]
+                },
+                options: {
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => {
+                                    const idx = ctx.dataIndex;
+                                    return ` ${ctx.label}: ${ctx.raw}% (${minutes[idx]}分)`;
+                                }  // ← label閉じ
+                            }      // ← callbacks閉じ
+                        }          // ← tooltip閉じ
+                    }              // ← plugins閉じ
+                }                  // ← options閉じ
+            });                    // ← new Chart()閉じ
+        }
+
+    });  // ← DOMContentLoaded閉じ
+</script>
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // --- 既存の年月ジャンプ用JSなどはそのまま残す ---
+        
+        // ↓↓↓ ここから追加：タイマー用のJavaScript ↓↓↓
+        let timerInterval = null;
+        let startTime = null;
+        let isRunning = false;
+
+        const timerDisplay = document.getElementById('timer-display');
+        const timerBtn = document.getElementById('timer-btn');
+
+        // 時間を「00」のように2桁の文字列にする関数
+        const pad = (num) => String(num).padStart(2, '0');
+
+        timerBtn.addEventListener('click', function() {
+            if (!isRunning) {
+                // 【スタート処理】
+                isRunning = true;
+                startTime = new Date(); // スタートした瞬間（現在時刻）を記録
+                
+                timerBtn.textContent = 'ストップ';
+                timerBtn.classList.remove('btn-success');
+                timerBtn.classList.add('btn-danger'); // ボタンを赤にする
+
+                // 1秒ごとにタイマー表示を更新
+                timerInterval = setInterval(function() {
+                    const now = new Date();
+                    const diff = now - startTime; // 経過ミリ秒
+                    
+                    const hours = Math.floor(diff / 3600000);
+                    const minutes = Math.floor((diff % 3600000) / 60000);
+                    const seconds = Math.floor((diff % 60000) / 1000);
+
+                    timerDisplay.textContent = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+                }, 1000);
+
+            } else {
+                // 【ストップ処理】
+                isRunning = false;
+                clearInterval(timerInterval);
+                const endTime = new Date(); // ストップした瞬間（現在時刻）を記録
+
+                // 開始・終了の「日付」「時刻」を切り出す
+                const year = startTime.getFullYear();
+                const month = pad(startTime.getMonth() + 1);
+                const day = pad(startTime.getDate());
+                
+                const startStr = `${pad(startTime.getHours())}:${pad(startTime.getMinutes())}`;
+                const endStr = `${pad(endTime.getHours())}:${pad(endTime.getMinutes())}`;
+
+                // 新規登録画面のURLを組み立てる
+                // 例: /create/?date=2026-06-18&start=15:30&end=16:30
+                const createUrl = `/create/?date=${year}-${month}-${day}&start=${startStr}&end=${endStr}`;
+
+                // タイマーを初期状態に戻す
+                timerDisplay.textContent = '00:00:00';
+                timerBtn.textContent = 'スタート';
+                timerBtn.classList.remove('btn-danger');
+                timerBtn.classList.add('btn-success');
+
+                // 自動的に登録画面へジャンプ！
+                window.location.href = createUrl;
+            }
+        });
+        // ↑↑↑ タイマー用JSここまで ↑↑↑
+    });
+</script>
+    <!-- ↓↓↓ </body>の直前に追加：目標設定ダイアログ（モーダル） ↓↓↓ -->
+    <div class="modal fade" id="goalModal" tabindex="-1" aria-labelledby="goalModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title" id="goalModalLabel">🎯 学習目標の設定</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">目標内容</label>
+                            {{ goal_form.title }}
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">期限日</label>
+                            {{ goal_form.deadline }}
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">キャンセル</button>
+                        <button type="submit" class="btn btn-primary">目標を保存する</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Bootstrapのダイアログを動かすためのJS（もし読み込んでいなければ必要） -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+</body>
+</html>

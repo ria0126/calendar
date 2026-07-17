@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>勉強記録の登録</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <style>
+        /* 背景は白のまま、文字（■）の色だけを変える */
+        .color-select, .color-select option { font-weight: bold; }
+        
+        /* 選択されている値に応じた文字色を設定 */
+        .color-select.color-primary, .color-select option[value="primary"] { color: #0d6efd !important; }
+        .color-select.color-success, .color-select option[value="success"] { color: #198754 !important; }
+        .color-select.color-warning, .color-select option[value="warning"] { color: #ffc107 !important; }
+        .color-select.color-danger, .color-select option[value="danger"] { color: #dc3545 !important; }
+        .color-select.color-info, .color-select option[value="info"] { color: #0dcaf0 !important; }
+        .color-select.color-secondary, .color-select option[value="secondary"] { color: #6c757d !important; }
+
+        /* Bootstrapのフォーカス時の変数（青い光の正体）を直接上書きして消去します */
+        input:focus, select:focus, textarea:focus, .form-control:focus, .form-select:focus {
+            /* 1. 青い光の変数を「透明（transparent）」に上書きして完全に消します */
+            --bs-focus-ring-color: transparent !important;
+            --bs-focus-ring-rgba: transparent !important;
+            
+            /* 2. 影（box-shadow）自体を完全に「なし」にします */
+            box-shadow: none !important;
+            
+            /* 3. 枠線を青にせず、落ち着いた薄いグレーに固定します */
+            border-color: #cccccc !important;
+            
+            /* 4. ブラウザ標準の青い外枠も消します */
+            outline: 0 !important;
+        }
+
+    </style>
+</head>
+<body class="bg-light">
+    <div class="container mt-5" style="max-width: 600px;">
+        <div class="card shadow">
+            <div class="card-header bg-primary text-white">
+                <h1 class="h4 mb-0">新しい勉強記録を登録</h1>
+            </div>
+            <div class="card-body">
+                <!-- Djangoでフォームを送信するときは必ず method="post" と {% csrf_token %} が必要 -->
+                <form method="post">
+                    {% csrf_token %}
+                    
+                    <!-- 1. 学習日 -->
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">学習日</label>
+                        {{ form.date }}
+                        {% if form.date.errors %}<div class="text-danger small">{{ form.date.errors }}</div>{% endif %}
+                    </div>
+
+                    <!-- 2. 科目名（プルダウン ＋ 科目管理へのリンク） -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-bold mb-0">科目名</label>
+                            <!-- 科目がない場合にすぐ追加できるようにリンクを設置 -->
+                            <a href="{% url 'records:subject_manage' %}" class="btn btn-link btn-sm p-0 text-decoration-none" target="_blank">＋ 科目を追加</a>
+                        </div>
+                        {{ form.subject }}
+                        {% if form.subject.errors %}<div class="text-danger small">{{ form.subject.errors }}</div>{% endif %}
+                    </div>
+
+                    <!-- 3. 時間（開始・終了） -->
+                    <div class="row mb-3">
+                        <div class="col">
+                            <label class="form-label fw-bold">開始時刻</label>
+                            {{ form.start_time }}
+                            {% if form.start_time.errors %}<div class="text-danger small">{{ form.start_time.errors }}</div>{% endif %}
+                        </div>
+                        <div class="col">
+                            <label class="form-label fw-bold">終了時刻</label>
+                            {{ form.end_time }}
+                            {% if form.end_time.errors %}<div class="text-danger small">{{ form.end_time.errors }}</div>{% endif %}
+                        </div>
+                    </div>
+
+                    <!-- 4. ラベルの色 -->
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">ラベルの色</label>
+                        {{ form.color }}
+                        {% if form.color.errors %}<div class="text-danger small">{{ form.color.errors }}</div>{% endif %}
+                    </div>
+
+                    <!-- 5. 学習内容 -->
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">学習内容</label>
+                        {{ form.content }}
+                        {% if form.content.errors %}<div class="text-danger small">{{ form.content.errors }}</div>{% endif %}
+                    </div>
+
+                    <!-- 6. メモ -->
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">メモ（任意）</label>
+                        {{ form.memo }}
+                        {% if form.memo.errors %}<div class="text-danger small">{{ form.memo.errors }}</div>{% endif %}
+                    </div>
+
+                    <!-- ボタンエリア（既存のまま） -->
+                    <div class="d-flex justify-content-between align-items-center mt-4">
+                        <div>
+                            <a href="{% url 'records:calendar' %}" class="btn btn-secondary">戻る</a>
+                        </div>
+                        <div>
+                            {% if form.instance.pk %}
+                                <a href="{% url 'records:record_delete' form.instance.pk %}" class="btn btn-outline-danger me-2">削除する</a>
+                            {% endif %}
+                            <button type="submit" class="btn btn-success">保存する</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const colorSelect = document.querySelector('.color-select');
+            
+            function updateSelectColor() {
+                // 一旦すべての文字色クラスを削除
+                colorSelect.classList.remove('color-primary', 'color-success', 'color-warning', 'color-danger', 'color-info', 'color-secondary');
+                // 選択された色クラスを追加
+                colorSelect.classList.add('color-' + colorSelect.value);
+            }
+
+            updateSelectColor();
+            colorSelect.addEventListener('change', updateSelectColor);
+        });
+    </script>
+</body>
+</html>
